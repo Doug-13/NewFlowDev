@@ -36,6 +36,29 @@ import {
   type MetadataDefinitionListItem,
 } from '../../../api/metadataDefinitions'
 import { getMetadataSets, type MetadataSetDto } from '../../../api/metadataSets'
+import { getConfigEnvironments, getEnvironmentProcessIds, getConfigResources } from '../../../api/configuration'
+
+// Resolve the existing central configuration, never fall back to the account catalog.
+async function resolveActivityMetadataScope(processId?: string | null) {
+  if (!processId) return { definitions: [], sets: [] }
+  const environments = await getConfigEnvironments()
+  const memberships = await Promise.all(environments.map(async (environment) => ({
+    id: environment.id,
+    processIds: await getEnvironmentProcessIds(environment.id),
+  })))
+  const matches = memberships.filter((entry) => entry.processIds.includes(processId))
+  if (matches.length !== 1) return { definitions: [], sets: [] }
+  const resources = await getConfigResources(matches[0].id, 'process-settings')
+  const code = `PROC_${processId.replace(/-/g, '').toUpperCase()}`
+  const resource = resources.find((item) => item.code === code && item.isActive)
+  const ids = resource?.content?.metadataDefinitionIds
+  if (!Array.isArray(ids) || ids.length === 0) return { definitions: [], sets: [] }
+  const allowed = new Set(ids.filter((id): id is string => typeof id === 'string'))
+  const [catalog, catalogSets] = await Promise.all([getMetadataDefinitions(), getMetadataSets()])
+  const definitions = catalog.filter((item) => allowed.has(item.id))
+  const setIds = new Set(definitions.map((item) => item.metadataSetId))
+  return { definitions, sets: catalogSets.filter((item) => setIds.has(item.id)) }
+}
 import { getNotificationTemplates } from '../../../api/notificationTemplates'
 import { getUsers } from '../../../api/users'
 import { getOrgRoles, getOrgGroups, getDisciplines } from '../../../api/organization'
@@ -263,17 +286,18 @@ export function ActivityConfigPanel({
   })
 
   // ── API: metadados ─────────────────────────────────────────────────────────
-  const { data: metadataDefinitions = [], isLoading: metadataDefinitionsLoading, isError: metadataDefinitionsError } = useQuery({
-    queryKey: ['workflow-activity-metadata-definitions'],
-    queryFn: () => getMetadataDefinitions(),
-    staleTime: 1000 * 60 * 5,
+  const metadataScope = useQuery({
+    queryKey: ['workflow-activity-process-metadata', scopeContext.processId ?? null],
+    queryFn: () => resolveActivityMetadataScope(scopeContext.processId),
+    staleTime: 0,
+    refetchOnMount: 'always',
   })
-
-  const { data: metadataSets = [], isLoading: metadataSetsLoading, isError: metadataSetsError } = useQuery({
-    queryKey: ['workflow-activity-metadata-sets'],
-    queryFn: () => getMetadataSets(),
-    staleTime: 1000 * 60 * 5,
-  })
+  const metadataDefinitions = useMemo(() => metadataScope.data?.definitions ?? [], [metadataScope.data])
+  const metadataSets = useMemo(() => metadataScope.data?.sets ?? [], [metadataScope.data])
+  const metadataDefinitionsLoading = metadataScope.isFetching
+  const metadataSetsLoading = metadataScope.isFetching
+  const metadataDefinitionsError = metadataScope.isError
+  const metadataSetsError = metadataScope.isError
 
   const { data: notificationTemplates = [] } = useQuery({
     queryKey: ['notification-templates'],
@@ -465,7 +489,7 @@ export function ActivityConfigPanel({
     if (!selectedElement || selectedElement.kind !== 'activity') return
     if (metadataDefinitionsLoading) return
 
-    const currentKey = [workflowId, selectedElement.id, initialConfig?.updatedAt ?? 'new', metadataDefinitions.length].join('::')
+    const currentKey = [workflowId, scopeContext.processId, selectedElement.id, initialConfig?.updatedAt ?? 'new', metadataDefinitions.map(d => d.id).sort().join(',')].join('::')
     if (initializationKeyRef.current === currentKey) return
 
     const initialMetadataFields =
@@ -613,6 +637,16 @@ export function ActivityConfigPanel({
 
   // ── Submit ─────────────────────────────────────────────────────────────────
   const handleSubmit = (values: FormValues) => {
+    if (metadataScope.isFetching || metadataScope.isError || !metadataScope.data) {
+      form.setFields([{ name: 'metadataDefinitionIds', errors: ['Aguarde a consulta da configuracao do processo.'] }])
+      return
+    }
+    const allowed = new Set(metadataDefinitions.map((item) => item.id))
+    if (selectedMetadataDefinitionIds.some((id) => !allowed.has(id)) ||
+        (values.deadlineMode === 'metadata' && (!values.deadlineMetadataFieldId || !allowed.has(values.deadlineMetadataFieldId)))) {
+      form.setFields([{ name: 'metadataDefinitionIds', errors: ['Remova os metadados nao autorizados e revise o prazo.'] }])
+      return
+    }
     // Sobrescreve com a lista confirmada de assignees
     const byKind = (kind: string) => assignees.filter((a) => a.kind === kind).map((a) => a.id)
     values.responsibleUserIds     = byKind('user')

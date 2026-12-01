@@ -1,3 +1,4 @@
+import { ProcessConfigurationLink } from './ProcessConfigurationLink'
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -252,6 +253,8 @@ function ProcessTab({ accountId, processId }: { accountId: string; processId?: s
             </Row>
           </Card>
         </Col>
+
+        {isEditing && processId && <Col xs={24}><ProcessConfigurationLink accountId={accountId} processId={processId} /></Col>}
 
         <Col xs={24}>
           <Card title={<Space><LockOutlined /><span>Permissões de acesso</span></Space>} extra={<Text type="secondary" style={{ fontSize: 12 }}>Deixe vazio para liberar acesso a todos</Text>}>

@@ -1,3 +1,4 @@
+import { MetadataImport } from './MetadataImport'
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -617,6 +618,7 @@ export function MetadataPage() {
         </div>
 
         <Space wrap>
+          <MetadataImport sets={metadataSets} definitions={allMetadataDefinitions} />
           <Button icon={<FolderOpenOutlined />} onClick={() => handleOpenSetModal()}>
             Novo Conjunto
           </Button>

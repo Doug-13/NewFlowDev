@@ -10,6 +10,7 @@ import { MetadataPage } from './MetadataPage'
 import { NotificationTemplatesPage } from '../Notifications/NotificationTemplatesPage'
 import { ExibicaoPage } from '../Exibicao/ExibicaoPage'
 import { ProcessConfigurationTab } from './ProcessConfigurationTab'
+import { HttpJobsPanel } from './HttpJobsPanel'
 
 const { Title, Text } = Typography
 const sections = ['overview', 'process-settings', 'metadata', 'notifications', 'visualization', 'integrations', 'audit'] as const
@@ -138,7 +139,7 @@ export function ConfigurationWorkspace() {
         { key: 'metadata', label: 'Metadados', children: <MetadataPage /> },
         { key: 'notifications', label: 'Notificações', children: <><Alert type="info" showIcon message="Os modelos existentes ainda são compartilhados pela conta; a seleção por ambiente e o disparo por atividade serão integrados em uma etapa posterior." style={{ marginBottom: 16 }} /><NotificationTemplatesPage /></> },
         { key: 'visualization', label: 'Visualização', children: <><ResourceCatalog environmentId={env.id} kind="visualization" /><div style={{ marginTop: 28 }}><Title level={5}>Visualizações existentes</Title><ExibicaoPage /></div></> },
-        { key: 'integrations', label: 'Integrações e API', children: <ResourceCatalog environmentId={env.id} kind="scripts" /> },
+        { key: 'integrations', label: 'Integrações e API', children: <><HttpJobsPanel /><ResourceCatalog environmentId={env.id} kind="scripts" /></> },
         { key: 'audit', label: 'Auditoria e histórico', children: <Alert showIcon type="info" message="A auditoria de alterações nas configurações e os logs de execução exigem eventos registrados no backend; ainda não estão habilitados nesta entrega." /> },
       ]} />
     </Card>}

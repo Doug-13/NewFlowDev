@@ -248,6 +248,7 @@ export type SystemTaskConfig = {
   notificationTemplateIds?: string[]
   subprocess?: SystemTaskSubprocessConfig
   customScript?: string          // ← ADICIONAR
+  http?: { url: string; method: 'GET' | 'POST' | 'PATCH'; secretEnv?: string; body?: Record<string, unknown> }
 }
 
 export type SubprocessAdvanceMode = 'create-and-continue' | 'create-and-wait'
@@ -797,6 +798,7 @@ function normalizeSystemTaskConfig(item: any): SystemTaskConfig {
     auditNote: typeof item?.auditNote === 'string' ? item.auditNote : undefined,
     notificationTemplateIds: toStringArray(item?.notificationTemplateIds),
     customScript: typeof item?.customScript === 'string' ? item.customScript : undefined,  // ← ADICIONAR
+    http: item?.http && typeof item.http === 'object' && !Array.isArray(item.http) ? item.http : undefined,
     subprocess:
       actionType === 'create-subprocess'
         ? {

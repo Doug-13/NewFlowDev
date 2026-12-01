@@ -42,6 +42,7 @@ type ProcessSettings = {
   creationMode: { mode: 'manual' | 'batch' | 'both'; requireTemplateInBatch: boolean }
   codingRule: { parts: CodePart[] }
   sequential: { startAt: number; digits: number; resetPeriod: 'never' | 'yearly' | 'monthly' }
+  metadataDefinitionIds: string[]
   activityMappings: ActivityMapping[]
 }
 
@@ -63,6 +64,7 @@ const defaultSettings: ProcessSettings = {
     { type: 'sequential', separatorAfter: '' },
   ] },
   sequential: { startAt: 1, digits: 3, resetPeriod: 'never' },
+  metadataDefinitionIds: [],
   activityMappings: [],
 }
 
@@ -89,6 +91,11 @@ function normalize(value?: Partial<ProcessSettings> | null): ProcessSettings {
       ? value.codingRule.parts.map((p) => ({ ...p, separatorAfter: p.separatorAfter ?? '' }))
       : defaultSettings.codingRule.parts.map((p) => ({ ...p })) },
     sequential: { ...defaultSettings.sequential, ...(value?.sequential ?? {}) },
+    metadataDefinitionIds: Array.isArray(value?.metadataDefinitionIds) ? [...new Set(value.metadataDefinitionIds)] : [...new Set([
+      ...(value?.activityMappings ?? []).flatMap(m => m.fields.map(f => f.metadataDefinitionId)),
+      ...(value?.codingRule?.parts ?? []).filter(p => p.type === 'metadata').map(p => p.metadataDefinitionId ?? ''),
+      ...(value?.documentBehavior?.ld?.columns ?? []).map(c => c.metadataDefinitionId),
+    ].filter(Boolean))],
     activityMappings: Array.isArray(value?.activityMappings) ? value.activityMappings.map((item) => ({ elementId: item.elementId, fields: Array.isArray(item.fields) ? item.fields : [] })) : [],
   }
 }
@@ -135,7 +142,8 @@ export function ProcessConfigurationTab({
   const watched = Form.useWatch([], form) as Partial<ProcessSettings> | undefined
   const selectedType = Form.useWatch(['documentBehavior', 'type'], form) as DocumentBehavior['type'] | undefined
   const safeSettings = useMemo(() => normalize(watched), [watched])
-  const { data: definitions = [] } = useQuery({ queryKey: ['metadata-definitions', 'config-processes'], queryFn: () => getMetadataDefinitions() })
+  const { data: catalogDefinitions = [] } = useQuery({ queryKey: ['metadata-definitions', 'config-processes'], queryFn: () => getMetadataDefinitions() })
+  const definitions = useMemo(() => catalogDefinitions.filter(d => safeSettings.metadataDefinitionIds.includes(d.id)), [catalogDefinitions, safeSettings.metadataDefinitionIds])
   const codePreview = useMemo(() => preview(safeSettings, processes.find((p) => p.id === selectedProcessId)?.code ?? '', definitions), [safeSettings, processes, selectedProcessId, definitions])
 
   const { data: records = [], isLoading, error } = useQuery({
@@ -221,7 +229,14 @@ export function ProcessConfigurationTab({
   const save = useMutation({
     mutationFn: async (values: ProcessSettings) => {
       if (!process || !selectedProcessId) throw new Error('Selecione um processo.')
-      const settings = normalize(values)
+      const settings = normalize({ ...form.getFieldsValue(true), ...values })
+      const allowed = new Set(settings.metadataDefinitionIds)
+      const used = [
+        ...settings.activityMappings.flatMap(m => m.fields.map(f => f.metadataDefinitionId)),
+        ...settings.codingRule.parts.filter(p => p.type === 'metadata').map(p => p.metadataDefinitionId),
+        ...(settings.documentBehavior.type === 'ld' ? settings.documentBehavior.ld.columns.map(c => c.metadataDefinitionId) : []),
+      ]
+      if (used.some(id => !id || !allowed.has(id))) throw new Error('Remova os vínculos de metadados não selecionados no processo antes de salvar.')
       if (settings.documentBehavior.type === 'ld') {
         const columns = settings.documentBehavior.ld.columns
         if (columns.length === 0) throw new Error('Configure pelo menos uma coluna da planilha LD.')
@@ -244,6 +259,7 @@ export function ProcessConfigurationTab({
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['configuration-process-settings', environmentId] })
+      void qc.invalidateQueries({ queryKey: ['workflow-activity-process-metadata'] })
       message.success('Configurações deste processo salvas.')
     },
     onError: (e: unknown) => {
@@ -311,6 +327,7 @@ export function ProcessConfigurationTab({
         { key: 'details', label: 'Dados do processo' },
         { key: 'revision', label: 'Revisão e criação' },
         { key: 'coding', label: 'Codificação do documento' },
+        { key: 'process-metadata', label: 'Metadados do processo' },
         { key: 'metadata', label: 'Metadados por atividade' },
         ...(selectedType === 'ld' ? [{ key: 'ld', label: 'Configuração LD' }] : []),
       ]} />
@@ -449,6 +466,13 @@ export function ProcessConfigurationTab({
             </Card>
           </Col>
         </Row>
+        <Card title="Metadados do processo" style={{ marginTop: 16, display: processTab === 'process-metadata' ? undefined : 'none' }}>
+          <Alert type="warning" showIcon title="Catálogo da conta — etapa inicial" description="A separação do catálogo por ambiente ainda depende de implementação no backend." style={{ marginBottom: 16 }} />
+          <Form.Item name="metadataDefinitionIds" label="Metadados disponíveis neste processo">
+            <Select mode="multiple" showSearch optionFilterProp="label" placeholder="Selecione os metadados" options={catalogDefinitions.map(d => ({ value: d.id, label: `${d.metadataSetName || 'Sem conjunto'} — ${d.label || d.name}` }))} />
+          </Form.Item>
+          <Text type="secondary">A remoção de um campo utilizado em atividades, codificação ou LD exige remover primeiro os respectivos vínculos.</Text>
+        </Card>
         <Card title="Metadados por atividade" style={{ marginTop: 16, display: processTab === 'metadata' ? undefined : 'none' }}>
           <Alert type="info" showIcon title="Campos e ordem por atividade BPMN" description="A configuração abaixo é salva neste processo. Para aplicá-la automaticamente na execução das atividades, o motor BPMN deverá ler esse mapeamento ou o cadastro do Workflow Studio." style={{ marginBottom: 12 }} />
           {!workflow ? <Empty description="Nenhum workflow encontrado. Crie o BPMN do processo primeiro." /> : activities.length === 0 ? <Empty description="O workflow não possui atividades configuráveis." /> : <>

@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'react'
 import { Routes, Route, Link, useNavigate, useLocation, useParams } from 'react-router-dom'
+import './styles/newflow-shell.css' /* NF4A_APPLIED */
 import { useQuery } from '@tanstack/react-query'
 import {
   Layout, Menu, Avatar, Dropdown, Typography, Tag,
-  Button, Space, Divider, Spin, Switch,
+  Button, Space, Divider, Spin, Switch, Input,
 } from 'antd'
 import {
   DashboardOutlined, CheckSquareOutlined,
   UserOutlined, LogoutOutlined, FolderOpenOutlined, TeamOutlined, SettingOutlined, GlobalOutlined, UnorderedListOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined, BellOutlined, AppstoreOutlined,
-  PlusOutlined, RightOutlined, ArrowLeftOutlined,
+  PlusOutlined, RightOutlined, ArrowLeftOutlined, SearchOutlined,
 } from '@ant-design/icons'
 
 import { api } from './api/client'
@@ -321,8 +322,18 @@ function Topbar({
   accent?: string
   context: ScopeContextInfo
 }) {
+  const navigate = useNavigate()
+  const onQuickNavigation = (value: string) => {
+    const q = value.trim().toLocaleLowerCase('pt-BR')
+    if (!q) return
+    if (/tarefas?|pend[eê]ncias?|aprova/.test(q)) navigate('/tasks')
+    else if (/documentos?|revis[oõ]es?/.test(q)) navigate('/documents')
+    else if (/processos?|fluxos?|bpmn/.test(q)) navigate('/workflows')
+    else if (/configura/.test(q) && onConfigModeChange) navigate('/configuration')
+    else navigate('/')
+  }
   return (
-    <Header
+    <Header className="nf-topbar"
       style={{
         background: '#ffffff',
         padding: '0 20px',
@@ -350,7 +361,7 @@ function Topbar({
             justifyContent: 'center',
           }}
         />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+        <div className="nf-topbar-context" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
           <Tag color="blue" style={{ borderRadius: 999, marginInlineEnd: 0 }}>
             Conta: {context.accountLabel}
           </Tag>
@@ -361,10 +372,13 @@ function Topbar({
       </div>
 
       <Space size={12}>
+        <Input.Search className="nf-search" allowClear aria-label="Navegar para documentos, tarefas ou processos" placeholder="Ir para uma área..." prefix={<SearchOutlined />} onSearch={onQuickNavigation} />
         {onConfigModeChange && <Space size={6}><Text type="secondary" style={{ fontSize: 12 }}>Configuração</Text><Switch size="small" checked={!!configMode} onChange={onConfigModeChange} /></Space>}
         <Button
           type="text"
           icon={<BellOutlined />}
+          title="Minhas tarefas e pendencias"
+          onClick={() => navigate('/tasks')}
           style={{
             width: 42,
             height: 42,
@@ -633,33 +647,35 @@ function AppLayout() {
     () => [
       {
         type: 'group' as const,
-        label: 'VISÃO GERAL',
-        children: [{ key: '/', label: <Link to="/">Dashboard</Link>, icon: <DashboardOutlined /> }],
+        label: 'PRINCIPAL',
+        children: [
+          { key: '/', label: <Link to="/">Visão geral</Link>, icon: <DashboardOutlined /> },
+          { key: '/tasks', label: <Link to="/tasks">Minhas tarefas</Link>, icon: <CheckSquareOutlined /> },
+          { key: '/documents', label: <Link to="/documents">Documentos</Link>, icon: <FolderOpenOutlined /> },
+          { key: '/ld', label: <Link to="/ld">Lista de documentos</Link>, icon: <UnorderedListOutlined /> },
+        ],
       },
       {
         type: 'group' as const,
-        label: 'PROCESSOS DISPONÍVEIS',
-        children: [
-          ...(loadingProcesses
-            ? [{ key: '__loading__', label: <Spin size="small" />, icon: null, disabled: true }]
-            : activeProcesses.map((proc: any) => ({
+        label: 'PROCESSOS',
+        children: loadingProcesses
+          ? [{ key: '__loading__', label: <Spin size="small" />, disabled: true }]
+          : activeProcesses.map((proc: any) => ({
               key: `/processes/${proc.id}`,
               label: <Link to={`/processes/${proc.id}`}>{proc.name}</Link>,
-              icon: <RightOutlined style={{ fontSize: 10 }} />,
-            }))),
-          { type: 'divider' as const },
-          { key: '/documents', label: <Link to="/documents">Documentos</Link>, icon: <FolderOpenOutlined /> },
-          { key: '/ld', label: <Link to="/ld">LD</Link>, icon: <UnorderedListOutlined /> },
-          { key: '/tasks', label: <Link to="/tasks">Tarefas</Link>, icon: <CheckSquareOutlined /> },
-        ],
+              icon: <RightOutlined />,
+            })),
       },
     ],
     [loadingProcesses, activeProcesses],
   )
 
   return (
-    <Layout style={{ minHeight: '100vh', background: '#f5f7fa' }}>
+    <Layout className="nf-shell" style={{ minHeight: '100vh', background: '#f5f7fa' }}>
       <Sider
+        className="nf-sidebar"
+        breakpoint="lg"
+        onBreakpoint={(broken) => { if (broken) setCollapsed(true) }}
         width={280}
         collapsedWidth={88}
         collapsed={collapsed}
@@ -681,7 +697,7 @@ function AppLayout() {
         />
         <SidebarScopeCard collapsed={collapsed} context={context} />
 
-        <div style={{ padding: 12, flex: 1, overflowY: 'auto' }}>
+        <div className="nf-menu-scroll" style={{ padding: 12, flex: 1, overflowY: 'auto' }}>
           <Menu
             theme="dark"
             mode="inline"
@@ -715,8 +731,9 @@ function AppLayout() {
           onConfigModeChange={isAdmin ? (checked) => navigate(checked ? '/configuration' : '/') : undefined}
         />
 
-        <Content style={{ padding: 24 }}>
+        <Content className="nf-content" style={{ padding: 24 }}>
           <div
+            className="nf-page-surface"
             style={{
               background: '#fff',
               borderRadius: 24,

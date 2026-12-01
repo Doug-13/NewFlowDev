@@ -12,6 +12,7 @@ import {
   Tag,
   Tooltip,
   Typography,
+  message,
 } from 'antd'
 import {
   BellOutlined,
@@ -29,6 +30,8 @@ import type {
 } from '../storage'
 import type { BpmnElementSummary } from '../studioValidation'
 import type { ElementConfigSavePayload } from '../panelTypes'
+import { HttpTaskFields } from './HttpTaskFields'
+import { validateHttpDraft } from '../workflowHttpDraft'
 
 const { Text } = Typography
 
@@ -43,7 +46,12 @@ type SystemTaskConfigPanelProps = {
   onSave: (values: ElementConfigSavePayload) => void
 }
 
-type FormValues = SystemTaskConfig
+type FormValues = Omit<SystemTaskConfig, 'http'> & {
+  httpUrl?: string
+  httpMethod?: 'GET' | 'POST' | 'PATCH'
+  httpSecretEnv?: string
+  httpBodyJson?: string
+}
 
 type AllowedSystemTaskActionType = Exclude<
   SystemTaskActionType,
@@ -175,6 +183,7 @@ const DEFAULT_CONFIG: FormValues = {
   auditNote: undefined,
   notificationTemplateIds: [],
   customScript: undefined,
+  httpMethod: 'GET',
 }
 
 const DEFAULT_RULES: VisualRule[] = [
@@ -213,6 +222,10 @@ function normalizeSavedSystemTaskConfig(
     auditNote: config.auditNote,
     notificationTemplateIds: config.notificationTemplateIds ?? [],
     customScript: config.customScript,
+    httpUrl: config.http?.url ?? '',
+    httpMethod: config.http?.method ?? 'GET',
+    httpSecretEnv: config.http?.secretEnv ?? '',
+    httpBodyJson: config.http?.body ? JSON.stringify(config.http.body, null, 2) : '',
   }
 }
 
@@ -818,10 +831,24 @@ export function SystemTaskConfigPanel({
       ? values.actionType
       : DEFAULT_CONFIG.actionType
 
+    let http: SystemTaskConfig['http']
+    if (normalizedActionType === 'http-request') {
+      try {
+        http = validateHttpDraft({
+          url: values.httpUrl, method: values.httpMethod,
+          secretEnv: values.httpSecretEnv, bodyText: values.httpMethod === 'GET' ? '' : values.httpBodyJson,
+        })
+      } catch (error) {
+        message.error(error instanceof Error ? error.message : 'Integração HTTP inválida.')
+        return
+      }
+    }
+
     const normalizedConfig: SystemTaskConfig = {
       actionType: normalizedActionType,
       auditNote: values.auditNote,
       notificationTemplateIds: values.notificationTemplateIds ?? [],
+      http,
       subprocess: undefined,
       // Only persist script when action is custom-script
       customScript:
@@ -908,7 +935,9 @@ export function SystemTaskConfigPanel({
                     />
                   </Form.Item>
 
-                  {/* Description for non-script actions */}
+                                     {actionType === 'http-request' && <HttpTaskFields />}
+
+                   {/* Description for non-script actions */}
                   {selectedAction && actionType !== 'custom-script' && (
                     <Alert
                       type="success"

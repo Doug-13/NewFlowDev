@@ -11,6 +11,8 @@ import {
   type WorkflowVersionSnapshot,
 } from '../features/workflows/storage'
 import { sanitizeElementConfigsForPersistence } from '../features/workflows/workflowConfigPersistence'
+import { backendHttpElementConfig } from '../features/workflows/workflowHttpDraft'
+import type { SystemTaskConfig } from '../features/workflows/storage'
 
 export type WorkflowStatus = StorageWorkflowStatus
 export type { WorkflowElementConfig, WorkflowPermissions, WorkflowVersionSnapshot }
@@ -89,7 +91,7 @@ export type WorkflowActivityMetadataPayload = {
 export type WorkflowElementPayload = {
   elementId: string
   elementType: string
-  elementKind: WorkflowElementKind
+  elementKind: WorkflowElementKind | 'serviceTask'
   name?: string | null
   description?: string | null
   orderIndex?: number | null
@@ -218,14 +220,17 @@ function buildWorkflowElementsPayload(
     .map((item, index) => ({
       elementId: item.elementId,
       elementType: item.elementType,
-      elementKind: item.kind,
+      elementKind: item.kind === 'system-task' && (item.config as SystemTaskConfig).actionType === 'http-request'
+        ? 'serviceTask' : item.kind,
       name: item.elementName ?? null,
       description: null,
       orderIndex: index,
       isStart: isStartElement(item.kind),
       isEnd: isEndElement(item.kind),
       isExecutable: isExecutableWorkflowElement(item.kind),
-      config: (item.config ?? {}) as Record<string, any>,
+      config: item.kind === 'system-task' && (item.config as SystemTaskConfig).actionType === 'http-request' && (item.config as SystemTaskConfig).http
+        ? { ...(item.config as SystemTaskConfig), ...backendHttpElementConfig((item.config as SystemTaskConfig).http!) }
+        : (item.config ?? {}) as Record<string, any>,
     }))
 }
 

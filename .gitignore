@@ -15,3 +15,9 @@ dist/
 # NewFlow Fase 0 - arquivos locais e gerados
 .env.*
 !.env.example
+
+# Backups temporarios do NewFlow
+.newflow-*-backup-*/
+*.backup-*
+*.bak
+*.bak-*
