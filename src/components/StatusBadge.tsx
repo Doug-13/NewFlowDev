@@ -1,6 +1,16 @@
 import { Tag } from 'antd'
 
 const statusConfig: Record<string, { color: string; label: string }> = {
+  // Status da API
+  draft:             { color: 'default',   label: 'Rascunho' },
+  in_progress:       { color: 'blue',      label: 'Em andamento' },
+  completed:         { color: 'green',     label: 'Concluído' },
+  approved:          { color: 'green',     label: 'Aprovado' },
+  rejected:          { color: 'red',       label: 'Reprovado' },
+  published:         { color: 'cyan',      label: 'Publicado' },
+  archived:          { color: 'purple',    label: 'Arquivado' },
+  cancelled:         { color: 'volcano',   label: 'Cancelado' },
+  pending:           { color: 'orange',    label: 'Pendente' },
   // Documento
   Rascunho:          { color: 'default',   label: 'Rascunho' },
   EmElaboracao:      { color: 'default',   label: 'Em Elaboração' },
@@ -18,6 +28,10 @@ const statusConfig: Record<string, { color: string; label: string }> = {
   Concluida:         { color: 'green',     label: 'Concluída' },
   Aguardando:        { color: 'default',   label: 'Aguardando' },
   Cancelada:         { color: 'volcano',   label: 'Cancelada' },
+}
+
+export function statusLabel(status?: string | null): string {
+  return statusConfig[status ?? '']?.label ?? status ?? '-'
 }
 
 export function StatusBadge({ status }: { status: string }) {

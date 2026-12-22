@@ -1,4 +1,5 @@
-﻿import React from 'react'
+﻿import { isAxiosError } from 'axios'
+import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -7,8 +8,14 @@ import { ConfigProvider } from 'antd'
 import 'antd/dist/reset.css'
 import './index.css'
 
+/** Recusas da API (4xx) não mudam ao repetir; só falhas de rede ou do servidor. */
+function retryTransient(failures: number, error: unknown): boolean {
+  const status = isAxiosError(error) ? error.response?.status : undefined
+  return failures < 1 && (status === undefined || status >= 500)
+}
+
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, staleTime: 30000 } },
+  defaultOptions: { queries: { retry: retryTransient, staleTime: 30000 } },
 })
 
 const newFlowTheme = {

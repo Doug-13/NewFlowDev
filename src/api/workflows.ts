@@ -11,6 +11,7 @@ import {
   type WorkflowVersionSnapshot,
 } from '../features/workflows/storage'
 import { sanitizeElementConfigsForPersistence } from '../features/workflows/workflowConfigPersistence'
+import { parseBpmnGraph } from '../features/workflows/bpmnGraphUtils'
 import { backendHttpElementConfig } from '../features/workflows/workflowHttpDraft'
 import type { SystemTaskConfig } from '../features/workflows/storage'
 
@@ -234,35 +235,40 @@ function buildWorkflowElementsPayload(
     }))
 }
 
+/** O diagrama é a fonte das ligações: setas sem configuração própria também fazem parte do fluxo. */
 function buildWorkflowTransitionsPayload(
   elementConfigs: WorkflowElementConfig[],
+  bpmnXml: string,
 ): WorkflowTransitionPayload[] {
-  return elementConfigs
-    .filter((item) => item.kind === 'flow')
-    .map((item, index) => {
-      const config = (item.config ?? {}) as Record<string, any>
+  const flowConfigs = new Map(
+    elementConfigs.filter((item) => item.kind === 'flow').map((item) => [item.elementId, item]),
+  )
 
-      return {
-        sequenceFlowId: item.elementId,
-        sourceElementId: String(config.sourceId ?? ''),
-        targetElementId: String(config.targetId ?? ''),
-        name: item.elementName ?? config.label ?? null,
-        label: config.label ?? item.elementName ?? null,
-        outcome: config.outcome ?? null,
-        conditionType:
-          config.conditionType === 'expression' ||
-            config.conditionType === 'metadata-value'
-            ? config.conditionType
-            : 'always',
-        metadataFieldId: config.metadataFieldId ?? null,
-        expectedValue: config.expectedValue ?? null,
-        expression: config.expression ?? null,
-        isDefault: Boolean(config.isDefault),
-        orderIndex: index,
-        config,
-      }
-    })
-    .filter((item) => item.sourceElementId && item.targetElementId)
+  return parseBpmnGraph(bpmnXml).edges.map((edge, index) => {
+    const item = flowConfigs.get(edge.id)
+    const config = (item?.config ?? {}) as Record<string, any>
+    const name = item?.elementName ?? edge.name ?? config.label ?? null
+
+    return {
+      sequenceFlowId: edge.id,
+      sourceElementId: edge.sourceRef,
+      targetElementId: edge.targetRef,
+      name,
+      label: config.label ?? name,
+      outcome: config.outcome ?? null,
+      conditionType:
+        config.conditionType === 'expression' ||
+          config.conditionType === 'metadata-value'
+          ? config.conditionType
+          : 'always',
+      metadataFieldId: config.metadataFieldId ?? null,
+      expectedValue: config.expectedValue ?? null,
+      expression: config.expression ?? null,
+      isDefault: Boolean(config.isDefault),
+      orderIndex: index,
+      config,
+    }
+  })
 }
 
 function normalizeScopeLevel(
@@ -690,6 +696,8 @@ function extractActivityActions(
         const actionKey =
           toOptionalString(actionRecord.actionKey) ??
           toOptionalString(actionRecord.key) ??
+          // O id é único na atividade; duas ações podem ter o mesmo resultado.
+          toOptionalString(actionRecord.id) ??
           toOptionalString(actionRecord.outcome) ??
           slugifyAction(actionLabel)
 
@@ -798,7 +806,7 @@ export function toWorkflowPayload(
   )
 
   const elements = buildWorkflowElementsPayload(sanitizedElementConfigs)
-  const transitions = buildWorkflowTransitionsPayload(sanitizedElementConfigs)
+  const transitions = buildWorkflowTransitionsPayload(sanitizedElementConfigs, workflow.bpmnXml)
 
   return {
     name: workflow.name,

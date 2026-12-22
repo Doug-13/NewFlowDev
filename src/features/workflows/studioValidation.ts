@@ -61,8 +61,76 @@ function hasAssignment(config: ActivityConfig) {
     config.responsibleUserIds.length > 0 ||
     config.responsibleRoleIds.length > 0 ||
     config.responsibleAreaIds.length > 0 ||
-    config.responsibleFunctionIds.length > 0
+    (config.responsibleGroupIds?.length ?? 0) > 0
   )
+}
+
+/** Elementos que o motor ainda não executa: um documento que chegasse a eles ficaria parado. */
+function validateRuntimeSupport(
+  workflow: WorkflowDefinition,
+  element: BpmnElementSummary,
+  config: WorkflowElementConfig | undefined,
+  issues: WorkflowValidationIssue[],
+) {
+  const automaticKinds: StudioElementKind[] = ['notification', 'message', 'timer', 'signal', 'conditional', 'subprocess']
+  const unsupported =
+    automaticKinds.includes(element.kind) ||
+    (element.kind === 'gateway' && element.type !== 'bpmn:ExclusiveGateway') ||
+    (element.kind === 'system-task' && (config?.config as SystemTaskConfig | undefined)?.actionType !== 'http-request')
+  if (!unsupported) return
+
+  issues.push(
+    issue(
+      workflow.id,
+      'error',
+      'ELEMENT_NOT_EXECUTABLE',
+      `"${element.name || element.id}" ainda não é executado pelo motor. Use atividades, gateway exclusivo e chamada HTTP.`,
+      element.id,
+    ),
+  )
+}
+
+/** Reprovar e devolver precisam de um gateway que diga para onde o documento vai. */
+function validateActionRoutes(
+  workflow: WorkflowDefinition,
+  elements: BpmnElementSummary[],
+  configMap: Map<string, WorkflowElementConfig>,
+  issues: WorkflowValidationIssue[],
+) {
+  const flows = elements.filter((element) => element.kind === 'flow')
+
+  elements.filter((element) => element.kind === 'activity').forEach((activity) => {
+    const config = configMap.get(activity.id)?.config as ActivityConfig | undefined
+    if (!config) return
+    const label = activity.name || activity.id
+    const outgoing = flows.filter((flow) => flow.sourceId === activity.id)
+
+    if (outgoing.length !== 1) {
+      issues.push(issue(workflow.id, 'error', 'ACTIVITY_SINGLE_EXIT',
+        `A atividade "${label}" precisa ter exatamente uma seta de saída. Use um gateway exclusivo para separar os caminhos.`, activity.id))
+      return
+    }
+
+    const gateway = elements.find((element) => element.id === outgoing[0].targetId && element.kind === 'gateway')
+    const actions = config.actions ?? []
+    if (!gateway) {
+      actions.filter((action) => action.outcome === 'reject' || action.outcome === 'request-changes').forEach((action) => {
+        issues.push(issue(workflow.id, 'error', `ACTION_ROUTE_${action.id}`,
+          `A ação "${action.label}" da atividade "${label}" não tem destino. Ligue a atividade a um gateway exclusivo.`, activity.id))
+      })
+      return
+    }
+
+    const gatewayFlows = flows.filter((flow) => flow.sourceId === gateway.id)
+    const routes = (configMap.get(gateway.id)?.config as GatewayConfig | undefined)?.actionRoutes ?? []
+    actions.forEach((action) => {
+      const route = routes.find((item) => item.actionId === action.id)
+      if (!gatewayFlows.some((flow) => flow.id === route?.sequenceFlowId)) {
+        issues.push(issue(workflow.id, 'error', `ACTION_ROUTE_${action.id}`,
+          `Escolha no gateway "${gateway.name || gateway.id}" o caminho da ação "${action.label}".`, gateway.id))
+      }
+    })
+  })
 }
 
 function hasAnyAction(config: ActivityConfig) {
@@ -568,6 +636,11 @@ export function validateWorkflowStudio(
         break
     }
   })
+
+  elements
+    .filter((element) => element.kind !== 'flow')
+    .forEach((element) => validateRuntimeSupport(workflow, element, configMap.get(element.id), issues))
+  validateActionRoutes(workflow, elements, configMap, issues)
 
   const configuredRelevantElements = relevantElements.filter((element) =>
     configMap.has(element.id),

@@ -47,7 +47,7 @@ import {
   getDocumentReferences,
   type DocumentReferenceItem,
 } from '../../api/documents'
-import { StatusBadge } from '../../components/StatusBadge'
+import { StatusBadge, statusLabel } from '../../components/StatusBadge'
 import { DocumentGovernancePanel } from '../../components/documents/DocumentGovernancePanel'
 import { Timeline } from '../../components/Timeline'
 import { format } from 'date-fns'
@@ -228,6 +228,11 @@ type ActionConfirmModalProps = {
   onCancel: () => void
 }
 
+function apiErrorMessage(err: any, fallback: string): string {
+  const detail = err?.response?.data?.message
+  return Array.isArray(detail) ? detail.join(', ') : detail ?? fallback
+}
+
 function normalizeDocument(raw: any) {
   if (!raw || typeof raw !== 'object') return null
 
@@ -401,7 +406,12 @@ function getNormalizedWorkflowElementKind(item: any): string {
 
 function isVisibleWorkflowStepKind(kind: string): boolean {
   return [
+    'start',
+    'startEvent',
     'activity',
+    'userTask',
+    'serviceTask',
+    'endEvent',
     'subprocess',
     'system-task',
     'notification',
@@ -409,7 +419,7 @@ function isVisibleWorkflowStepKind(kind: string): boolean {
     'timer',
     'signal',
     'conditional',
-    'end',  // ← adicionar
+    'end',
   ].includes(kind)
 }
 
@@ -720,8 +730,8 @@ function buildWorkflowStepsFromWorkflow(
               `${elementId}-transition-${transitionIndex}`,
             ),
             label: String(
-              transition.label ??
-              getActionLabel(String(transition.outcome ?? 'Avançar')),
+              (transition.outcome ? getActionLabel(transition.outcome) : null) ??
+              (['start', 'startEvent'].includes(kind) ? 'Enviar' : transition.label ?? 'Avançar'),
             ),
             color: ACTION_COLORS[String(transition.outcome ?? '')] ?? '#1677ff',
             outcome: String(
@@ -1273,7 +1283,6 @@ export function DocumentDetailPage() {
     queryKey: ['document', id],
     queryFn: async () => {
       const response = await getDocument(id!)
-      console.log('GET document detail =>', response)
       return normalizeDocument(response)
     },
     enabled: !!id,
@@ -1361,23 +1370,6 @@ export function DocumentDetailPage() {
   }, [doc])
 
   const workflowSteps: WorkflowStepEnriched[] = useMemo(() => {
-    const wf = workflow as any
-    console.log('[DEBUG workflow.elements]', wf?.elements?.map((e: any) => ({
-      elementId: e.elementId,
-      kind: e.elementKind,
-      name: e.name,
-      isStart: e.isStart,
-      orderIndex: e.orderIndex,
-    })))
-    console.log('[DEBUG workflow.transitions]', wf?.transitions?.map((t: any) => ({
-      source: t.sourceElementId,
-      target: t.targetElementId,
-    })))
-    console.log('[DEBUG workflow.elementConfigs kinds]', wf?.elementConfigs?.map((e: any) => ({
-      elementId: e.elementId,
-      kind: e.kind,
-      name: e.elementName,
-    })))
     const stepsFromWorkflow = buildWorkflowStepsFromWorkflow(workflow)
 
     if (stepsFromWorkflow.length > 0) {
@@ -1767,8 +1759,27 @@ export function DocumentDetailPage() {
     [doc?.status],
   )
 
+  const isAdmin = String(user?.role ?? '').toLowerCase() === 'admin'
+  const canExecute = doc?.canExecute === true
+  const canContribute = !isFinished && (canExecute || String(doc?.createdById ?? '') === String(user?.id ?? ''))
+
+  function buildMetadataPayload(values: Record<string, any>) {
+    const editable = new Set(
+      mergedMetadataFields
+        .filter((field: any) => !field.isReadOnly)
+        .map((field: any) => String(field.metadataDefinitionId)),
+    )
+    return Object.entries(values)
+      .filter(([metadataDefinitionId]) => editable.has(metadataDefinitionId))
+      .map(([metadataDefinitionId, value]) => ({
+        metadataDefinitionId,
+        value: value?.toISOString ? value.toISOString() : value ?? null,
+      }))
+  }
+
   const uploadMutation = useMutation({
     mutationFn: (file: File) => uploadFile(id!, file),
+    onError: (err: any) => message.error(apiErrorMessage(err, 'Não foi possível enviar o arquivo.')),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['document', id] })
       message.success('Arquivo enviado!')
@@ -1781,17 +1792,12 @@ export function DocumentDetailPage() {
       await qc.invalidateQueries({ queryKey: ['document', id] })
       message.success('Documento cancelado.')
     },
+    onError: (err: any) => message.error(apiErrorMessage(err, 'Não foi possível cancelar o documento.')),
   })
 
   const saveMetaMutation = useMutation({
-    mutationFn: (values: Record<string, any>) => {
-      const payload = Object.entries(values).map(([metadataDefinitionId, value]) => ({
-        metadataDefinitionId,
-        value: value?.toISOString ? value.toISOString() : value,
-      }))
-
-      return saveMetadataValues(id!, payload)
-    },
+    mutationFn: (values: Record<string, any>) => saveMetadataValues(id!, buildMetadataPayload(values)),
+    onError: (err: any) => message.error(apiErrorMessage(err, 'Não foi possível salvar os metadados.')),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['metadata-values', id] })
       await qc.invalidateQueries({ queryKey: ['document', id] })
@@ -1808,10 +1814,16 @@ export function DocumentDetailPage() {
     }: {
       documentId: string
       actionId: string
-      outcome?: string
+      outcome: string
       comment?: string
     }) => {
-      return executeDocumentAction(documentId, actionId, comment, outcome)
+      // Os campos preenchidos na tela valem para a ação, mesmo sem clicar em Salvar antes.
+      const payload = buildMetadataPayload(metaForm.getFieldsValue())
+      if (payload.length > 0) {
+        await saveMetadataValues(documentId, payload)
+        await qc.invalidateQueries({ queryKey: ['metadata-values', id] })
+      }
+      return executeDocumentAction(documentId, outcome, comment, actionId)
     },
 
     onSuccess: async (data: any) => {
@@ -1846,8 +1858,8 @@ export function DocumentDetailPage() {
   })
 
   const lastActiveStepIndex = useMemo(() => {
-    // Documento ainda em andamento — usa o índice atual normalmente
-    if (!isFinished) return currentWorkflowStepIndex
+    // O documento guarda a etapa em que parou, inclusive depois de encerrado.
+    if (!isFinished || currentWorkflowStepIndex !== null) return currentWorkflowStepIndex
 
     // Tenta encontrar a última etapa pelo stepName nos auditLogs
     // (os logs são ordenados por createdAt DESC, então o primeiro com stepName
@@ -2174,7 +2186,10 @@ export function DocumentDetailPage() {
           <Button
             icon={<DownloadOutlined />}
             disabled={!doc?.id || !fileId}
-            onClick={() => downloadFile(String(doc.id), fileId)}
+            onClick={() => {
+              downloadFile(String(doc.id), fileId, String(record.originalName ?? 'arquivo'))
+                .catch(() => message.error('Não foi possível baixar o arquivo.'))
+            }}
           >
             Baixar
           </Button>
@@ -2199,8 +2214,8 @@ export function DocumentDetailPage() {
         <Alert
           type="error"
           showIcon
-          title="Documento não encontrado"
-          description="Não foi possível carregar os dados do documento."
+          title={(error as any)?.response?.status === 403 ? 'Sem acesso a este documento' : 'Documento não encontrado'}
+          description={apiErrorMessage(error, 'Não foi possível carregar os dados do documento.')}
         />
       </div>
     )
@@ -2240,7 +2255,7 @@ export function DocumentDetailPage() {
               {revisionCount > 0 && (
                 <Popover
                   trigger="click"
-                  destroyTooltipOnHide
+                  destroyOnHidden
                   content={
                     <RevisionHistoryPopover
                       currentDocumentId={doc.currentInstanceId ?? doc.id}
@@ -2386,7 +2401,7 @@ export function DocumentDetailPage() {
                     </Text>
                   )}
 
-                  {!isFinished && (
+                  {canContribute && mergedMetadataFields.length > 0 && (
                     <Button
                       type="primary"
                       htmlType="submit"
@@ -2397,7 +2412,7 @@ export function DocumentDetailPage() {
                     </Button>
                   )}
 
-                  {resolvedAvailableActions.length > 0 && !isFinished && (
+                  {canExecute && resolvedAvailableActions.length > 0 && !isFinished && (
                     <>
                       <Divider style={{ margin: '20px 0 16px' }} />
 
@@ -2419,7 +2434,17 @@ export function DocumentDetailPage() {
                     </>
                   )}
 
-                  {resolvedAvailableActions.length === 0 && !isFinished && (
+                  {!canExecute && !isFinished && (
+                    <Alert
+                      type="info"
+                      showIcon
+                      style={{ marginTop: 16 }}
+                      title="Aguardando o responsável pela etapa"
+                      description="As ações ficam disponíveis apenas para os responsáveis pela atividade atual."
+                    />
+                  )}
+
+                  {canExecute && resolvedAvailableActions.length === 0 && !isFinished && (
                     <Alert
                       type="warning"
                       showIcon
@@ -2443,7 +2468,7 @@ export function DocumentDetailPage() {
                     showIcon
                     icon={<CheckCircleOutlined />}
                     message="Fluxo encerrado"
-                    description={`Este documento foi encerrado com status: ${doc?.status ?? ''}`}
+                    description={`Este documento foi encerrado com status: ${statusLabel(doc?.status)}`}
                     style={{ marginBottom: 16, borderRadius: 10 }}
                   />
                 )}
@@ -2597,7 +2622,7 @@ export function DocumentDetailPage() {
                   </Descriptions.Item>
                 </Descriptions>
 
-                {!isFinished && (
+                {isAdmin && !isFinished && (
                   <div style={{ marginTop: 16 }}>
                     <Popconfirm
                       title="Cancelar documento"
@@ -2621,7 +2646,7 @@ export function DocumentDetailPage() {
             children: (
               <Card>
                 <Space direction="vertical" style={{ width: '100%' }} size={16}>
-                  {!isFinished && (
+                  {canContribute && (
                     <Upload
                       showUploadList={false}
                       beforeUpload={(file) => {
