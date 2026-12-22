@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { isAxiosError } from 'axios'
 import {
   Form,
   Input,
@@ -7,16 +8,13 @@ import {
   Card,
   Typography,
   Alert,
-  Divider,
   Grid,
-  Space,
 } from 'antd'
 import {
   MailOutlined,
   LockOutlined,
   FileTextOutlined,
   SafetyCertificateOutlined,
-  CheckCircleOutlined,
   TeamOutlined,
   ApartmentOutlined,
   AuditOutlined,
@@ -27,6 +25,13 @@ import './LoginPage.css'
 
 const { Title, Text } = Typography
 const { useBreakpoint } = Grid
+
+function loginErrorMessage(error: unknown): string {
+  const status = isAxiosError(error) ? error.response?.status : undefined
+  if (status === 401 || status === 400) return 'Email ou senha inválidos.'
+  if (status === 429) return 'Muitas tentativas de acesso. Aguarde alguns minutos e tente novamente.'
+  return 'Não foi possível conectar ao servidor. Tente novamente em instantes.'
+}
 
 export function LoginPage() {
   const navigate = useNavigate()
@@ -45,17 +50,6 @@ export function LoginPage() {
     try {
       const data = await login(values.email, values.password)
 
-      // ─── LOG PARA POSTMAN ─────────────────────────────────────────────────
-      console.log('╔══════════════════════════════════════════════════════')
-      console.log('║ TOKEN PARA POSTMAN')
-      console.log('╠══════════════════════════════════════════════════════')
-      console.log('║ Bearer', data.accessToken)
-      console.log('╠══════════════════════════════════════════════════════')
-      console.log('║ Usuário:', data.user?.name, '|', data.user?.role)
-      console.log('║ accountId:', data.user?.accountId)
-      console.log('╚══════════════════════════════════════════════════════')
-      // ─────────────────────────────────────────────────────────────────────
-
       setAuth({
         user: data.user,
         platformAdmin: data.platformAdmin,
@@ -68,8 +62,8 @@ export function LoginPage() {
       } else {
         navigate('/')
       }
-    } catch {
-      setError('Email ou senha inválidos.')
+    } catch (err) {
+      setError(loginErrorMessage(err))
     } finally {
       setLoading(false)
     }
@@ -96,12 +90,6 @@ export function LoginPage() {
       title: 'Governança e segurança',
       text: 'Permissões, segregação de acesso e operação centralizada.',
     },
-  ]
-
-  const demoUsers = [
-    { label: 'Plataforma', value: 'admin@plataforma.local' },
-    { label: 'Demo Admin', value: 'admin@demo.local' },
-    { label: 'Demo Gestor', value: 'gestor@demo.local' },
   ]
 
   return (
@@ -202,8 +190,7 @@ export function LoginPage() {
                 </Title>
 
                 <Text className="login-card__subtitle">
-                  Entre com suas credenciais para acessar o portal da organização
-                  ou o console administrativo da plataforma.
+                  Entre com suas credenciais para acessar o portal da organização.
                 </Text>
               </div>
 
@@ -261,10 +248,6 @@ export function LoginPage() {
                     <Text className="login-form__meta-text">
                       Acesso seguro e unificado
                     </Text>
-
-                    <Text className="login-form__support-link">
-                      Suporte de acesso
-                    </Text>
                   </div>
 
                   <Button
@@ -278,42 +261,6 @@ export function LoginPage() {
                   </Button>
                 </Form>
 
-                <Divider className="login-card__divider" />
-
-                <div className="login-demo">
-                  <Space
-                    align="start"
-                    size={10}
-                    className="login-demo__header"
-                  >
-                    <div className="login-demo__icon">
-                      <CheckCircleOutlined />
-                    </div>
-
-                    <div>
-                      <div className="login-demo__title">
-                        Credenciais de demonstração
-                      </div>
-                      <div className="login-demo__subtitle">
-                        Utilize os acessos abaixo para testar os diferentes perfis
-                        do sistema.
-                      </div>
-                    </div>
-                  </Space>
-
-                  <div className="login-demo__list">
-                    {demoUsers.map((item) => (
-                      <div key={item.label} className="login-demo__item">
-                        <Text className="login-demo__item-label">{item.label}</Text>
-                        <Text className="login-demo__item-value">{item.value}</Text>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="login-demo__password">
-                    <strong>Senha padrão:</strong> Admin@123
-                  </div>
-                </div>
               </div>
             </Card>
           </section>

@@ -9,7 +9,6 @@ import {
   UploadOutlined, ArrowLeftOutlined, LockOutlined,
   ApartmentOutlined, FolderOpenOutlined, ExclamationCircleOutlined,
 } from '@ant-design/icons'
-import { getOrgGroups } from '../../api/organization'
 import { createDocument, uploadFile } from '../../api/documents'
 import {
   getMetadataDefinitions,
@@ -19,30 +18,16 @@ import {
 import { MetadataForm } from '../../components/MetadataForm'
 import { useAuthStore } from '../../store/authStore'
 import { api } from '../../api/client'
-import { getElementConfigsByWorkflow } from '../../features/workflows/storage'
+import type { WorkflowElementConfig } from '../../features/workflows/storage'
 
 const { Title, Text } = Typography
 
 
-function checkPermission(perms: any, userId: string, userRole: string, userProcessMemberships: any[], userGroups: any[]): boolean {
-  if (userRole === 'Admin' || userRole === 'admin') return true
-  if (!perms) return true
-  const hasRestriction = (perms.userIds?.length ?? 0) > 0 || (perms.groupIds?.length ?? 0) > 0 ||
-    (perms.processIds?.length ?? 0) > 0 || (perms.areaIds?.length ?? 0) > 0
-  if (!hasRestriction) return true
-  if (perms.userIds?.includes(userId)) return true
-  if (perms.processIds?.some((pid: string) => userProcessMemberships.some((m: any) => m.processId === pid && m.isActive !== false))) return true
-  if (perms.groupIds?.some((gid: string) => userGroups.some((g: any) => g.id === gid && (g.memberIds ?? []).includes(userId)))) return true
-  return false
-}
-
 function mergeCreationFields(
-  workflowId: string,
+  elementConfigs: WorkflowElementConfig[],
   workflowSteps: any[],
   metadataDefinitions: MetadataDefinitionDto[],
 ): MetadataValueDto[] {
-  const elementConfigs = getElementConfigsByWorkflow(workflowId)
-
   // ✅ CORREÇÃO: prioriza o Start Event configurado no elementConfigs
   // O start event é o elemento correto para definir os campos de criação do documento
   const startElementConfig = elementConfigs.find((c) => c.kind === 'start') ?? null
@@ -175,11 +160,6 @@ export function DocumentNewPage() {
     enabled: !!user?.id,
   })
 
-  const { data: orgGroups = [] } = useQuery({
-    queryKey: ['org-groups'],
-    queryFn: getOrgGroups,
-  })
-
   const workflow = (workflows as any[]).find((w: any) =>
     paramWorkflowId ? w.id === paramWorkflowId : paramProcessId ? w.processId === paramProcessId : false,
   ) ?? null
@@ -187,8 +167,8 @@ export function DocumentNewPage() {
   const steps = (workflow?.steps as any[]) ?? []
 
   // ✅ CORREÇÃO: busca o Start Event diretamente nos elementConfigs do workflow
-  const workflowElementConfigs = workflow
-    ? getElementConfigsByWorkflow(String(workflow.id))
+  const workflowElementConfigs: WorkflowElementConfig[] = Array.isArray(workflow?.elementConfigs)
+    ? workflow.elementConfigs
     : []
 
   const startElementConfig = workflowElementConfigs.find((c) => c.kind === 'start') ?? null
@@ -201,14 +181,14 @@ export function DocumentNewPage() {
     null
 
   const creationFields = useMemo(
-    () => workflow ? mergeCreationFields(String(workflow.id), steps, metadataDefinitions) : [],
+    () => workflow ? mergeCreationFields(workflowElementConfigs, steps, metadataDefinitions) : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [workflow, steps, metadataDefinitions],
   )
 
-  const canCreate = workflow
-    ? checkPermission(workflow.permissions?.creation, user?.id ?? '', user?.role ?? '', userProcessMemberships as any[], orgGroups as any[])
-    : false
+  const canCreate = (userProcessMemberships as any[]).some(
+    (m: any) => m.processId === workflow?.processId && m.canCreate === true,
+  )
 
   const mutation = useMutation({
     mutationFn: createDocument,
