@@ -739,8 +739,9 @@ function extractActivityActions(
 function extractActivityMetadata(
   workflow: WorkflowDefinition,
 ): WorkflowActivityMetadataPayload[] {
+  // Os campos do evento de início também vão para a API, que valida obrigatoriedade, edição e visibilidade.
   return (workflow.elementConfigs ?? [])
-    .filter((item) => item.kind === 'activity')
+    .filter((item) => item.kind === 'activity' || item.kind === 'start')
     .flatMap((item) => {
       const config = (item.config ?? {}) as Record<string, unknown>
 

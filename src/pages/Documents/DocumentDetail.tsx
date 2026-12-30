@@ -1761,7 +1761,10 @@ export function DocumentDetailPage() {
 
   const isAdmin = String(user?.role ?? '').toLowerCase() === 'admin'
   const canExecute = doc?.canExecute === true
-  const canContribute = !isFinished && (canExecute || String(doc?.createdById ?? '') === String(user?.id ?? ''))
+  const isAuthor = String(doc?.createdById ?? '') === String(user?.id ?? '')
+  const canContribute = !isFinished && (canExecute || isAuthor)
+  // Depois do envio, só o responsável pela etapa altera os campos; a API aplica a mesma regra.
+  const canEditFields = !isFinished && (canExecute || (isAuthor && doc?.status === 'draft'))
 
   function buildMetadataPayload(values: Record<string, any>) {
     const editable = new Set(
@@ -2394,14 +2397,14 @@ export function DocumentDetailPage() {
                   onFinish={(values) => saveMetaMutation.mutate(values)}
                 >
                   {mergedMetadataFields.length > 0 ? (
-                    <MetadataForm fields={mergedMetadataFields} form={metaForm} />
+                    <MetadataForm fields={mergedMetadataFields} form={metaForm} readOnly={!canEditFields} />
                   ) : (
                     <Text type="secondary">
                       Nenhum metadado configurado para esta etapa.
                     </Text>
                   )}
 
-                  {canContribute && mergedMetadataFields.length > 0 && (
+                  {canEditFields && mergedMetadataFields.length > 0 && (
                     <Button
                       type="primary"
                       htmlType="submit"

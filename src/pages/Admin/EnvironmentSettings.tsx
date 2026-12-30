@@ -88,11 +88,13 @@ function resolveAccountId(user: { accountId?: string; tenantId?: string } | null
 
 // ─── PermissionSelector ───────────────────────────────────────────────────────
 
-function PermissionSelector({ label, icon, description, fieldPrefix, userOptions, groupOptions }: {
-  label: string; icon: React.ReactNode; description: string; fieldPrefix: string
+function PermissionSelector({ label, icon, description, emptyMeaning, fieldPrefix, userOptions, groupOptions }: {
+  label: string; icon: React.ReactNode; description: string; emptyMeaning: string; fieldPrefix: string
   userOptions: { value: string; label: React.ReactNode; search: string }[]
   groupOptions: { value: string; label: React.ReactNode; search: string }[]
 }) {
+  const selected = Form.useWatch(fieldPrefix) as PermissionSet | undefined
+  const isEmpty = !selected?.userIds?.length && !selected?.groupIds?.length
   return (
     <div style={{ padding: '16px', background: '#fafafa', borderRadius: 10, border: '1px solid #f0f0f0' }}>
       <Space style={{ marginBottom: 12 }}>
@@ -105,15 +107,16 @@ function PermissionSelector({ label, icon, description, fieldPrefix, userOptions
       <Row gutter={12}>
         <Col xs={24} md={12}>
           <Form.Item label={<Space size={4}><UserOutlined style={{ fontSize: 12 }} /><span style={{ fontSize: 12 }}>Usuários</span></Space>} name={[fieldPrefix, 'userIds']} style={{ marginBottom: 0 }}>
-            <Select mode="multiple" allowClear showSearch placeholder="Todos os usuários" options={userOptions} filterOption={(input, opt) => String(opt?.search ?? '').includes(input.toLowerCase())} optionLabelProp="label" size="small" />
+            <Select mode="multiple" allowClear showSearch placeholder="Selecione usuários" options={userOptions} filterOption={(input, opt) => String(opt?.search ?? '').includes(input.toLowerCase())} optionLabelProp="label" size="small" />
           </Form.Item>
         </Col>
         <Col xs={24} md={12}>
           <Form.Item label={<Space size={4}><TeamOutlined style={{ fontSize: 12 }} /><span style={{ fontSize: 12 }}>Grupos</span></Space>} name={[fieldPrefix, 'groupIds']} style={{ marginBottom: 0 }}>
-            <Select mode="multiple" allowClear showSearch placeholder="Todos os grupos" options={groupOptions} filterOption={(input, opt) => String(opt?.search ?? '').includes(input.toLowerCase())} optionLabelProp="label" size="small" />
+            <Select mode="multiple" allowClear showSearch placeholder="Selecione grupos" options={groupOptions} filterOption={(input, opt) => String(opt?.search ?? '').includes(input.toLowerCase())} optionLabelProp="label" size="small" />
           </Form.Item>
         </Col>
       </Row>
+      {isEmpty && <Text type="warning" style={{ display: 'block', marginTop: 10, fontSize: 12 }}>{emptyMeaning}</Text>}
     </div>
   )
 }
@@ -249,12 +252,12 @@ function ProcessTab({ accountId, processId }: { accountId: string; processId?: s
         {isEditing && processId && <Col xs={24}><ProcessConfigurationLink accountId={accountId} processId={processId} /></Col>}
 
         <Col xs={24}>
-          <Card title={<Space><LockOutlined /><span>Permissões de acesso</span></Space>} extra={<Text type="secondary" style={{ fontSize: 12 }}>Deixe vazio para liberar acesso a todos</Text>}>
-            <Alert type="info" showIcon message="Quando os campos são deixados vazios, todos os usuários da conta têm acesso." style={{ marginBottom: 20, borderRadius: 8 }} />
+          <Card title={<Space><LockOutlined /><span>Permissões de acesso</span></Space>}>
+            <Alert type="info" showIcon message="O acesso ao processo define quem entra. Criação e visualização apenas restringem quem já tem esse acesso. Administradores sempre têm acesso." style={{ marginBottom: 20, borderRadius: 8 }} />
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
-              <PermissionSelector label="Acesso ao processo"        icon={<LockOutlined    style={{ color: '#1677ff', fontSize: 16 }} />} description="Quem pode visualizar e operar neste processo"       fieldPrefix="permissions"           userOptions={userOptions} groupOptions={groupOptions} />
-              <PermissionSelector label="Criação de documentos"     icon={<FileAddOutlined style={{ color: '#52c41a', fontSize: 16 }} />} description="Quem pode criar novos documentos neste processo"    fieldPrefix="documentCreation"      userOptions={userOptions} groupOptions={groupOptions} />
-              <PermissionSelector label="Visualização de documentos" icon={<EyeOutlined    style={{ color: '#faad14', fontSize: 16 }} />} description="Quem pode visualizar os documentos deste processo" fieldPrefix="documentVisualization" userOptions={userOptions} groupOptions={groupOptions} />
+              <PermissionSelector label="Acesso ao processo"        icon={<LockOutlined    style={{ color: '#1677ff', fontSize: 16 }} />} description="Quem pode visualizar e operar neste processo" emptyMeaning="Ninguém selecionado: só administradores e usuários já vinculados ao processo têm acesso."       fieldPrefix="permissions"           userOptions={userOptions} groupOptions={groupOptions} />
+              <PermissionSelector label="Criação de documentos"     icon={<FileAddOutlined style={{ color: '#52c41a', fontSize: 16 }} />} description="Quem pode criar novos documentos neste processo" emptyMeaning="Ninguém selecionado: todos com acesso ao processo podem criar documentos."    fieldPrefix="documentCreation"      userOptions={userOptions} groupOptions={groupOptions} />
+              <PermissionSelector label="Visualização de documentos" icon={<EyeOutlined    style={{ color: '#faad14', fontSize: 16 }} />} description="Quem pode visualizar os documentos deste processo" emptyMeaning="Ninguém selecionado: todos com acesso ao processo podem ver os documentos." fieldPrefix="documentVisualization" userOptions={userOptions} groupOptions={groupOptions} />
             </Space>
           </Card>
         </Col>
