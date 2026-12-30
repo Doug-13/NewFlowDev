@@ -774,12 +774,6 @@ export function MetadataForm({ fields, form, readOnly: globalReadOnly = false }:
             return (
               <Col key={field.metadataDefinitionId} xs={24} sm={12}>
                 <div style={{ marginBottom: 20, ...wrapperStyle }}>
-                  <Form.Item
-                    name={field.metadataDefinitionId}
-                    valuePropName="checked"
-                    rules={rules}
-                    style={{ marginBottom: 0 }}
-                  >
                     <div
                       style={{
                         display: 'flex',
@@ -788,10 +782,11 @@ export function MetadataForm({ fields, form, readOnly: globalReadOnly = false }:
                         paddingTop: 4,
                       }}
                     >
-                      <Switch disabled={readOnly} />
+                      <Form.Item name={field.metadataDefinitionId} valuePropName="checked" noStyle>
+                        <Switch disabled={readOnly} />
+                      </Form.Item>
                       {renderLabel(field, readOnly)}
                     </div>
-                  </Form.Item>
                 </div>
               </Col>
             )

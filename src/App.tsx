@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Routes, Route, Link, useNavigate, useLocation, useParams } from 'react-router-dom'
+import { lazy, Suspense, useMemo, useState } from 'react'
+import { Routes, Route, Link, useNavigate, useLocation, useParams, Navigate } from 'react-router-dom'
 import './styles/newflow-shell.css' /* NF4A_APPLIED */
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -8,37 +8,39 @@ import {
 } from 'antd'
 import {
   DashboardOutlined, CheckSquareOutlined,
-  UserOutlined, LogoutOutlined, FolderOpenOutlined, TeamOutlined, SettingOutlined, GlobalOutlined, UnorderedListOutlined,
+  UserOutlined, LogoutOutlined, FolderOpenOutlined, TeamOutlined, SettingOutlined, GlobalOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined, BellOutlined, AppstoreOutlined,
   PlusOutlined, RightOutlined, ArrowLeftOutlined, SearchOutlined,
 } from '@ant-design/icons'
 
 import { api } from './api/client'
 import { useAuthStore } from './store/authStore'
-import { ProtectedRoute } from './components/ProtectedRoute'
 import { LoginPage } from './pages/Login/LoginPage'
-import { DashboardPage } from './pages/Dashboard/DashboardPage'
-import { LDPage } from './pages/LD'
-import { WorkflowsPage } from './pages/Workflows/WorkflowsPage'
-import { WorkflowDetailPage } from './pages/Workflows/WorkflowDetail'
-import { WorkflowNewPage } from './pages/Workflows/WorkflowNew'
-import { NotificationTemplatesPage } from './pages/Notifications/NotificationTemplatesPage'
-import { DocumentsPage } from './pages/Documents'
-import { DocumentNewPage } from './pages/Documents/DocumentNew'
-import { DocumentDetailPage } from './pages/Documents/DocumentDetail'
-import { TasksPage } from './pages/Tasks'
-import { UsersPage } from './pages/Users/UsersPage'
-import { OrganizationPage } from './pages/Admin/OrganizationPage'
-import { MetadataPage } from './pages/Admin/MetadataPage'
-import { ExibicaoPage } from './pages/Exibicao/ExibicaoPage'
-import { EnvironmentSettingsPage } from './pages/Admin/EnvironmentSettings'
-import { TenantsPage } from './pages/Platform/TenantsPage'
-import { PlatformAdminsPage } from './pages/Platform/PlatformAdminsPage'
-import { TenantUsersPage } from './pages/Platform/TenantUsersPage'
-import { WorkflowStudioPage } from './pages/Workflows/WorkflowStudioPage'
+import { ProtectedRoute } from './components/ProtectedRoute'
 import { logout } from './api/auth'
-import { ConfigurationWorkspace } from './pages/Admin/ConfigurationWorkspace'
 import { getConfigEnvironments, getEnvironmentProcessIds } from './api/configuration'
+
+// Cada tela é baixada quando aberta; o editor BPMN só chega ao Studio.
+const DashboardPage = lazy(() => import('./pages/Dashboard/DashboardPage').then((module) => ({ default: module.DashboardPage })))
+const WorkflowsPage = lazy(() => import('./pages/Workflows/WorkflowsPage').then((module) => ({ default: module.WorkflowsPage })))
+const WorkflowDetailPage = lazy(() => import('./pages/Workflows/WorkflowDetail').then((module) => ({ default: module.WorkflowDetailPage })))
+const WorkflowNewPage = lazy(() => import('./pages/Workflows/WorkflowNew').then((module) => ({ default: module.WorkflowNewPage })))
+const NotificationTemplatesPage = lazy(() => import('./pages/Notifications/NotificationTemplatesPage').then((module) => ({ default: module.NotificationTemplatesPage })))
+const DocumentsPage = lazy(() => import('./pages/Documents').then((module) => ({ default: module.DocumentsPage })))
+const DocumentNewPage = lazy(() => import('./pages/Documents/DocumentNew').then((module) => ({ default: module.DocumentNewPage })))
+const DocumentDetailPage = lazy(() => import('./pages/Documents/DocumentDetail').then((module) => ({ default: module.DocumentDetailPage })))
+const TasksPage = lazy(() => import('./pages/Tasks').then((module) => ({ default: module.TasksPage })))
+const UsersPage = lazy(() => import('./pages/Users/UsersPage').then((module) => ({ default: module.UsersPage })))
+const OrganizationPage = lazy(() => import('./pages/Admin/OrganizationPage').then((module) => ({ default: module.OrganizationPage })))
+const MetadataPage = lazy(() => import('./pages/Admin/MetadataPage').then((module) => ({ default: module.MetadataPage })))
+const EnvironmentSettingsPage = lazy(() => import('./pages/Admin/EnvironmentSettings').then((module) => ({ default: module.EnvironmentSettingsPage })))
+const TenantsPage = lazy(() => import('./pages/Platform/TenantsPage').then((module) => ({ default: module.TenantsPage })))
+const PlatformAdminsPage = lazy(() => import('./pages/Platform/PlatformAdminsPage').then((module) => ({ default: module.PlatformAdminsPage })))
+const TenantUsersPage = lazy(() => import('./pages/Platform/TenantUsersPage').then((module) => ({ default: module.TenantUsersPage })))
+const WorkflowStudioPage = lazy(() => import('./pages/Workflows/WorkflowStudioPage').then((module) => ({ default: module.WorkflowStudioPage })))
+const ConfigurationWorkspace = lazy(() => import('./pages/Admin/ConfigurationWorkspace').then((module) => ({ default: module.ConfigurationWorkspace })))
+
+const pageLoading = <div style={{ padding: 48, textAlign: 'center' }}><Spin /></div>
 
 const { Header, Sider, Content } = Layout
 const { Text } = Typography
@@ -51,7 +53,7 @@ function ProcessSettingsPage() {
 
 type ScopeContextInfo = {
   accountLabel: string
-  processLabel: string
+  processLabel?: string
 }
 
 function normalizeRole(role?: string | null): string {
@@ -70,15 +72,12 @@ function resolveAppContext(user: any): ScopeContextInfo {
     user?.companyName ??
     user?.tenantName ??
     user?.tenant?.name ??
-    user?.accountId ??
-    user?.tenantId ??
-    'Conta não selecionada'
+    'Conta não identificada'
 
   const processLabel =
     user?.defaultProcessName ??
     user?.processName ??
-    user?.process?.name ??
-    (user?.defaultProcessId ? `Processo ${user.defaultProcessId}` : 'Processo não selecionado')
+    user?.process?.name
 
   return {
     accountLabel,
@@ -292,10 +291,12 @@ function SidebarScopeCard({ collapsed, context }: { collapsed: boolean; context:
           <span style={lbl}>Conta / Empresa</span>
           <span style={val}>{context.accountLabel}</span>
         </div>
-        <div style={row}>
-          <span style={lbl}>Processo Ativo</span>
-          <span style={val}>{context.processLabel}</span>
-        </div>
+        {context.processLabel && (
+          <div style={row}>
+            <span style={lbl}>Processo Ativo</span>
+            <span style={val}>{context.processLabel}</span>
+          </div>
+        )}
       </div>
     </div>
   )
@@ -365,9 +366,11 @@ function Topbar({
           <Tag color="blue" style={{ borderRadius: 999, marginInlineEnd: 0 }}>
             Conta: {context.accountLabel}
           </Tag>
-          <Tag color="purple" style={{ borderRadius: 999, marginInlineEnd: 0 }}>
-            Processo: {context.processLabel}
-          </Tag>
+          {context.processLabel && (
+            <Tag color="purple" style={{ borderRadius: 999, marginInlineEnd: 0 }}>
+              Processo: {context.processLabel}
+            </Tag>
+          )}
         </div>
       </div>
 
@@ -429,11 +432,9 @@ function getTenantSelectedKey(pathname: string) {
   if (proc) return `/processes/${proc[1]}`
   if (pathname.startsWith('/documents')) return '/documents'
   if (pathname.startsWith('/workflows')) return '/workflows'
-  if (pathname.startsWith('/ld')) return '/ld'
   if (pathname.startsWith('/tasks')) return '/tasks'
   if (pathname.startsWith('/users')) return '/users'
   if (pathname.startsWith('/metadata')) return '/metadata'
-  if (pathname.startsWith('/exibicao')) return '/exibicao'
   if (pathname.startsWith('/organization')) return '/organization'
   if (pathname.startsWith('/notifications')) return '/notifications'
   if (pathname.startsWith('/environment-settings')) return '/environment-settings'
@@ -552,11 +553,11 @@ function PlatformLayout() {
               boxShadow: '0 10px 30px rgba(15,23,42,0.06)',
             }}
           >
-            <Routes>
+            <Suspense fallback={pageLoading}><Routes>
               <Route index element={<TenantsPage />} />
               <Route path="admins" element={<PlatformAdminsPage />} />
               <Route path="tenants/:id/users" element={<TenantUsersPage />} />
-            </Routes>
+            </Routes></Suspense>
           </div>
         </Content>
       </Layout>
@@ -578,7 +579,7 @@ function AppLayout() {
   const clearAuth = useAuthStore((s) => s.clearAuth)
   const [collapsed, setCollapsed] = useState(false)
   const isAdmin = isAdminUser(user)
-  const adminPaths = ['/users', '/organization', '/notifications', '/metadata', '/exibicao', '/environment-settings', '/workflows', '/processes/new']
+  const adminPaths = ['/users', '/organization', '/notifications', '/metadata', '/environment-settings', '/workflows', '/processes/new']
   const configMode = isAdmin && (location.pathname.startsWith('/configuration') || adminPaths.some((path) => location.pathname === path || location.pathname.startsWith(`${path}/`)) || /^\/processes\/[^/]+$/.test(location.pathname))
 
   const context = resolveAppContext(user)
@@ -652,7 +653,6 @@ function AppLayout() {
           { key: '/', label: <Link to="/">Visão geral</Link>, icon: <DashboardOutlined /> },
           { key: '/tasks', label: <Link to="/tasks">Minhas tarefas</Link>, icon: <CheckSquareOutlined /> },
           { key: '/documents', label: <Link to="/documents">Documentos</Link>, icon: <FolderOpenOutlined /> },
-          { key: '/ld', label: <Link to="/ld">Lista de documentos</Link>, icon: <UnorderedListOutlined /> },
         ],
       },
       {
@@ -661,8 +661,8 @@ function AppLayout() {
         children: loadingProcesses
           ? [{ key: '__loading__', label: <Spin size="small" />, disabled: true }]
           : activeProcesses.map((proc: any) => ({
-              key: `/processes/${proc.id}`,
-              label: <Link to={`/processes/${proc.id}`}>{proc.name}</Link>,
+              key: `/documents?processId=${proc.id}`,
+              label: <Link to={`/documents?processId=${proc.id}`}>{proc.name}</Link>,
               icon: <RightOutlined />,
             })),
       },
@@ -702,7 +702,7 @@ function AppLayout() {
             theme="dark"
             mode="inline"
             inlineCollapsed={collapsed}
-            selectedKeys={configMode ? [`${location.pathname}${location.search}`] : [getTenantSelectedKey(location.pathname)]}
+            selectedKeys={configMode ? [`${location.pathname}${location.search}`] : [location.pathname === '/documents' && location.search ? `/documents${location.search}` : getTenantSelectedKey(location.pathname)]}
             defaultOpenKeys={configMode ? configuredEnvironments.map((e) => `env-${e.id}`) : undefined}
             items={configMode ? configurationMenuItems : menuItems}
             style={{ background: 'transparent', border: 'none' }}
@@ -742,7 +742,7 @@ function AppLayout() {
               boxShadow: '0 10px 30px rgba(15,23,42,0.06)',
             }}
           >
-            <Routes>
+            <Suspense fallback={pageLoading}><Routes>
               <Route index element={<DashboardPage />} />
               <Route path="configuration" element={<ConfigurationWorkspace />} />
               <Route path="documents" element={<DocumentsPage />} />
@@ -752,17 +752,16 @@ function AppLayout() {
               <Route path="workflows/new" element={isAdmin ? <WorkflowNewPage /> : <div>Acesso exclusivo de administradores.</div>} />
               <Route path="workflows/:id" element={isAdmin ? <WorkflowDetailPage /> : <div>Acesso exclusivo de administradores.</div>} />
               <Route path="workflows/:id/studio" element={isAdmin ? <WorkflowStudioPage /> : <div>Acesso exclusivo de administradores.</div>} />
-              <Route path="ld" element={<LDPage />} />
               <Route path="tasks" element={<TasksPage />} />
               <Route path="users" element={isAdmin ? <UsersPage /> : <div>Acesso exclusivo de administradores.</div>} />
               <Route path="metadata" element={isAdmin ? <MetadataPage /> : <div>Acesso exclusivo de administradores.</div>} />
-              <Route path="exibicao" element={isAdmin ? <ExibicaoPage /> : <div>Acesso exclusivo de administradores.</div>} />
               <Route path="organization" element={isAdmin ? <OrganizationPage /> : <div>Acesso exclusivo de administradores.</div>} />
               <Route path="notifications" element={isAdmin ? <NotificationTemplatesPage /> : <div>Acesso exclusivo de administradores.</div>} />
               <Route path="environment-settings" element={isAdmin ? <EnvironmentSettingsPage /> : <div>Acesso exclusivo de administradores.</div>} />
               <Route path="processes/new" element={isAdmin ? <EnvironmentSettingsPage /> : <div>Acesso exclusivo de administradores.</div>} />
+              <Route path="*" element={<Navigate to="/" replace />} />
               <Route path="processes/:id" element={isAdmin ? <ProcessSettingsPage /> : <div>Configuração do processo disponível apenas para administradores.</div>} />
-            </Routes>
+            </Routes></Suspense>
           </div>
         </Content>
       </Layout>

@@ -8,9 +8,8 @@ import {
   PlusOutlined, EyeOutlined, ArrowLeftOutlined,
   LockOutlined, FolderOpenOutlined,
 } from '@ant-design/icons'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { getDocuments } from '../../api/documents'
-import { getOrgGroups } from '../../api/organization'
 import { StatusBadge } from '../../components/StatusBadge'
 import { useAuthStore } from '../../store/authStore'
 import { api } from '../../api/client'
@@ -22,43 +21,13 @@ const { Title, Text } = Typography
 
 const STATUS_OPTIONS = [
   { label: 'Todos', value: '' },
-  { label: 'Em Elaboração', value: 'in_progress' },
+  { label: 'Rascunho', value: 'draft' },
+  { label: 'Em andamento', value: 'in_progress' },
+  { label: 'Concluído', value: 'completed' },
   { label: 'Publicado', value: 'published' },
-  { label: 'Reprovado', value: 'rejected' },
+  { label: 'Arquivado', value: 'archived' },
   { label: 'Cancelado', value: 'cancelled' },
 ]
-
-function checkPermission(
-  perms: any,
-  userId: string,
-  userRole: string,
-  userProcessMemberships: any[],
-  userGroups: any[],
-): boolean {
-  if (userRole === 'Admin' || userRole === 'admin') return true
-  if (!perms) return true
-
-  const hasRestriction =
-    (perms.userIds?.length ?? 0) > 0 ||
-    (perms.groupIds?.length ?? 0) > 0 ||
-    (perms.processIds?.length ?? 0) > 0 ||
-    (perms.areaIds?.length ?? 0) > 0
-
-  if (!hasRestriction) return true
-  if (perms.userIds?.includes(userId)) return true
-  if (
-    perms.processIds?.some((pid: string) =>
-      userProcessMemberships.some((m: any) => m.processId === pid && m.isActive !== false),
-    )
-  ) return true
-  if (
-    perms.groupIds?.some((gid: string) =>
-      userGroups.some((g: any) => g.id === gid && (g.memberIds ?? []).includes(userId)),
-    )
-  ) return true
-
-  return false
-}
 
 function normalizeDoc(p: any) {
   return { ...p, id: p.id ?? p._id?.toString?.() ?? null }
@@ -179,7 +148,8 @@ export function DocumentsPage() {
   const navigate = useNavigate()
   const user = useAuthStore((s) => s.user)
   const [status, setStatus] = useState('')
-  const [selectedEntry, setSelectedEntry] = useState<ProcessEntry | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const selectedProcessId = searchParams.get('processId')
 
   const accountId = user?.accountId ?? (user as any)?.tenantId ?? ''
 
@@ -219,20 +189,14 @@ export function DocumentsPage() {
     staleTime: 0,
   })
 
-  const { data: orgGroups = [] } = useQuery({
-    queryKey: ['org-groups'],
-    queryFn: getOrgGroups,
-    staleTime: 0,
-  })
-
   const { data: documents = [], isLoading: loadingDocs } = useQuery({
-    queryKey: ['documents', selectedEntry?.process?.id, status],
+    queryKey: ['documents', selectedProcessId, status],
     queryFn: () =>
       getDocuments({
-        processId: selectedEntry!.process.id,
+        processId: selectedProcessId!,
         ...(status ? { status } : {}),
       }),
-    enabled: !!selectedEntry,
+    enabled: !!selectedProcessId,
     staleTime: 0,
     refetchOnWindowFocus: true,
   })
@@ -241,38 +205,19 @@ export function DocumentsPage() {
 
   const processEntries: ProcessEntry[] = (allProcesses as any[])
     .map((process) => {
-      const isMember =
-        user?.role === 'Admin' ||
-        user?.role === 'admin' ||
-        (userProcessMemberships as any[]).some(
-          (m: any) => m.processId === process.id && m.isActive !== false,
-        )
+      const isAdmin = String(user?.role ?? '').toLowerCase() === 'admin'
+      const access = (userProcessMemberships as any[]).find((m: any) => m.processId === process.id)
 
-      if (!isMember) return null
+      if (!isAdmin && !access) return null
 
       const workflow =
         (allWorkflows as any[]).find((w: any) => w.processId === process.id) ?? null
 
-      const uid = user?.id ?? ''
-      const role = user?.role ?? ''
-
       return {
         process,
         workflow,
-        hasView: checkPermission(
-          workflow?.permissions?.visualization,
-          uid,
-          role,
-          userProcessMemberships as any[],
-          orgGroups as any[],
-        ),
-        hasCreate: checkPermission(
-          workflow?.permissions?.creation,
-          uid,
-          role,
-          userProcessMemberships as any[],
-          orgGroups as any[],
-        ),
+        hasView: isAdmin || access?.canRead === true,
+        hasCreate: access?.canCreate === true,
       }
     })
     .filter(Boolean) as ProcessEntry[]
@@ -286,6 +231,8 @@ export function DocumentsPage() {
     navigate(`/documents/new?${params.toString()}`)
   }
 
+  const selectedEntry = processEntries.find((entry) => entry.process.id === selectedProcessId && entry.hasView) ?? null
+
   if (!selectedEntry) {
     if (isLoading) {
       return (
@@ -298,7 +245,7 @@ export function DocumentsPage() {
     return (
       <ProcessList
         entries={processEntries}
-        onSelect={setSelectedEntry}
+        onSelect={(entry) => setSearchParams({ processId: entry.process.id })}
         onCreateDirect={handleCreateDirect}
       />
     )
@@ -362,7 +309,7 @@ export function DocumentsPage() {
         }}
       >
         <Space align="start">
-          <Button icon={<ArrowLeftOutlined />} onClick={() => setSelectedEntry(null)}>
+          <Button icon={<ArrowLeftOutlined />} onClick={() => setSearchParams({})}>
             Processos
           </Button>
           <div>

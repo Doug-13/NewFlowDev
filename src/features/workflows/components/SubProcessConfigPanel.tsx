@@ -626,13 +626,10 @@ export function SubProcessConfigPanel({
       try {
         setLoadingMetadataDefinitions(true)
 
-        const response = await api.get('/metadata/table-definitions', {
-          params: {
-            processId: resolvedCurrentProcessId,
-          },
-        })
+        const response = await api.get('/metadata/definitions')
 
         const list = normalizeApiList(response.data)
+          .filter((item: any) => item?.fieldType === 'table')
           .map(normalizeMetadataDefinitionOption)
           .filter(Boolean) as MetadataDefinitionOption[]
 
@@ -661,40 +658,6 @@ export function SubProcessConfigPanel({
       isMounted = false
     }
   }, [selectedElement, resolvedCurrentProcessId])
-
-  useEffect(() => {
-    if (!selectedElement) return
-
-    console.log('[SubProcessConfigPanel] Debug subprocesso =>', {
-      workflowId,
-      selectedElementId: selectedElement?.id,
-      currentProcessId,
-      currentProcessName,
-      workflowInfo,
-      loadingWorkflowInfo,
-      resolvedCurrentProcessId,
-      resolvedCurrentProcessName,
-      processes,
-      processSelectOptions,
-      metadataDefinitions,
-      sourceTableOptions,
-      sourceTableFieldIds,
-    })
-  }, [
-    selectedElement,
-    workflowId,
-    currentProcessId,
-    currentProcessName,
-    workflowInfo,
-    loadingWorkflowInfo,
-    resolvedCurrentProcessId,
-    resolvedCurrentProcessName,
-    processes,
-    processSelectOptions,
-    metadataDefinitions,
-    sourceTableOptions,
-    sourceTableFieldIds,
-  ])
 
   if (!selectedElement) {
     return (

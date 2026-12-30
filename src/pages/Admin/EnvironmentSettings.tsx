@@ -16,9 +16,6 @@ import { useAuthStore } from '../../store/authStore'
 import type { EnvironmentSettings, CodingRulePart } from '../../types/environmentSettings'
 import { WorkflowsPage } from '../Workflows/WorkflowsPage'
 import { NotificationTemplatesPage } from '../Notifications/NotificationTemplatesPage'
-import { getVisualizacoes } from '../../api/visualizacoes'
-import { getConfigByProcesso, saveConfigProcesso } from '../../api/processoVisualizacoes'
-import type { Visualizacao } from '../Exibicao/ExibicaoPage'
 import { getProcesses, createProcess, updateProcess, type Process } from '../../api/processos'
 import { getUsers } from '../../api/users'
 import { getOrgGroups, type OrgGroupDto } from '../../api/organization'
@@ -38,11 +35,6 @@ type ProcessFormValues = {
   permissions: PermissionSet
   documentCreation: PermissionSet
   documentVisualization: PermissionSet
-}
-
-type ProcessoVisualizacaoConfig = {
-  processId: string
-  visualizacaoIdsAtivas: string[]
 }
 
 const DEFAULT_VALUES: EnvironmentSettings = {
@@ -96,11 +88,13 @@ function resolveAccountId(user: { accountId?: string; tenantId?: string } | null
 
 // ─── PermissionSelector ───────────────────────────────────────────────────────
 
-function PermissionSelector({ label, icon, description, fieldPrefix, userOptions, groupOptions }: {
-  label: string; icon: React.ReactNode; description: string; fieldPrefix: string
+function PermissionSelector({ label, icon, description, emptyMeaning, fieldPrefix, userOptions, groupOptions }: {
+  label: string; icon: React.ReactNode; description: string; emptyMeaning: string; fieldPrefix: string
   userOptions: { value: string; label: React.ReactNode; search: string }[]
   groupOptions: { value: string; label: React.ReactNode; search: string }[]
 }) {
+  const selected = Form.useWatch(fieldPrefix) as PermissionSet | undefined
+  const isEmpty = !selected?.userIds?.length && !selected?.groupIds?.length
   return (
     <div style={{ padding: '16px', background: '#fafafa', borderRadius: 10, border: '1px solid #f0f0f0' }}>
       <Space style={{ marginBottom: 12 }}>
@@ -113,15 +107,16 @@ function PermissionSelector({ label, icon, description, fieldPrefix, userOptions
       <Row gutter={12}>
         <Col xs={24} md={12}>
           <Form.Item label={<Space size={4}><UserOutlined style={{ fontSize: 12 }} /><span style={{ fontSize: 12 }}>Usuários</span></Space>} name={[fieldPrefix, 'userIds']} style={{ marginBottom: 0 }}>
-            <Select mode="multiple" allowClear showSearch placeholder="Todos os usuários" options={userOptions} filterOption={(input, opt) => String(opt?.search ?? '').includes(input.toLowerCase())} optionLabelProp="label" size="small" />
+            <Select mode="multiple" allowClear showSearch placeholder="Selecione usuários" options={userOptions} filterOption={(input, opt) => String(opt?.search ?? '').includes(input.toLowerCase())} optionLabelProp="label" size="small" />
           </Form.Item>
         </Col>
         <Col xs={24} md={12}>
           <Form.Item label={<Space size={4}><TeamOutlined style={{ fontSize: 12 }} /><span style={{ fontSize: 12 }}>Grupos</span></Space>} name={[fieldPrefix, 'groupIds']} style={{ marginBottom: 0 }}>
-            <Select mode="multiple" allowClear showSearch placeholder="Todos os grupos" options={groupOptions} filterOption={(input, opt) => String(opt?.search ?? '').includes(input.toLowerCase())} optionLabelProp="label" size="small" />
+            <Select mode="multiple" allowClear showSearch placeholder="Selecione grupos" options={groupOptions} filterOption={(input, opt) => String(opt?.search ?? '').includes(input.toLowerCase())} optionLabelProp="label" size="small" />
           </Form.Item>
         </Col>
       </Row>
+      {isEmpty && <Text type="warning" style={{ display: 'block', marginTop: 10, fontSize: 12 }}>{emptyMeaning}</Text>}
     </div>
   )
 }
@@ -257,12 +252,12 @@ function ProcessTab({ accountId, processId }: { accountId: string; processId?: s
         {isEditing && processId && <Col xs={24}><ProcessConfigurationLink accountId={accountId} processId={processId} /></Col>}
 
         <Col xs={24}>
-          <Card title={<Space><LockOutlined /><span>Permissões de acesso</span></Space>} extra={<Text type="secondary" style={{ fontSize: 12 }}>Deixe vazio para liberar acesso a todos</Text>}>
-            <Alert type="info" showIcon message="Quando os campos são deixados vazios, todos os usuários da conta têm acesso." style={{ marginBottom: 20, borderRadius: 8 }} />
+          <Card title={<Space><LockOutlined /><span>Permissões de acesso</span></Space>}>
+            <Alert type="info" showIcon message="O acesso ao processo define quem entra. Criação e visualização apenas restringem quem já tem esse acesso. Administradores sempre têm acesso." style={{ marginBottom: 20, borderRadius: 8 }} />
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
-              <PermissionSelector label="Acesso ao processo"        icon={<LockOutlined    style={{ color: '#1677ff', fontSize: 16 }} />} description="Quem pode visualizar e operar neste processo"       fieldPrefix="permissions"           userOptions={userOptions} groupOptions={groupOptions} />
-              <PermissionSelector label="Criação de documentos"     icon={<FileAddOutlined style={{ color: '#52c41a', fontSize: 16 }} />} description="Quem pode criar novos documentos neste processo"    fieldPrefix="documentCreation"      userOptions={userOptions} groupOptions={groupOptions} />
-              <PermissionSelector label="Visualização de documentos" icon={<EyeOutlined    style={{ color: '#faad14', fontSize: 16 }} />} description="Quem pode visualizar os documentos deste processo" fieldPrefix="documentVisualization" userOptions={userOptions} groupOptions={groupOptions} />
+              <PermissionSelector label="Acesso ao processo"        icon={<LockOutlined    style={{ color: '#1677ff', fontSize: 16 }} />} description="Quem pode visualizar e operar neste processo" emptyMeaning="Ninguém selecionado: só administradores e usuários já vinculados ao processo têm acesso."       fieldPrefix="permissions"           userOptions={userOptions} groupOptions={groupOptions} />
+              <PermissionSelector label="Criação de documentos"     icon={<FileAddOutlined style={{ color: '#52c41a', fontSize: 16 }} />} description="Quem pode criar novos documentos neste processo" emptyMeaning="Ninguém selecionado: todos com acesso ao processo podem criar documentos."    fieldPrefix="documentCreation"      userOptions={userOptions} groupOptions={groupOptions} />
+              <PermissionSelector label="Visualização de documentos" icon={<EyeOutlined    style={{ color: '#faad14', fontSize: 16 }} />} description="Quem pode visualizar os documentos deste processo" emptyMeaning="Ninguém selecionado: todos com acesso ao processo podem ver os documentos." fieldPrefix="documentVisualization" userOptions={userOptions} groupOptions={groupOptions} />
             </Space>
           </Card>
         </Col>
@@ -276,65 +271,6 @@ function ProcessTab({ accountId, processId }: { accountId: string; processId?: s
         {!isEditing && <Button onClick={() => form.resetFields()}>Limpar</Button>}
       </Space>
     </Form>
-  )
-}
-
-// ─── ExibicaoTab ──────────────────────────────────────────────────────────────
-
-function ExibicaoTab({ processId }: { processId?: string }) {
-  const qc = useQueryClient()
-  const [selecionadas, setSelecionadas] = useState<string[]>([])
-
-  const { data: visualizacoes = [], isLoading: loadingViz } = useQuery<Visualizacao[]>({
-    queryKey: ['visualizacoes'],
-    queryFn:  getVisualizacoes,
-  })
-
-  const { data: config, isLoading: loadingConfig } = useQuery<ProcessoVisualizacaoConfig | null>({
-    queryKey: ['processo-visualizacoes', processId],
-    queryFn:  () => getConfigByProcesso(processId!),
-    enabled:  !!processId && processId !== 'undefined',
-  })
-
-  useEffect(() => { setSelecionadas(config?.visualizacaoIdsAtivas ?? []) }, [config])
-
-  const saveMutation = useMutation({
-    mutationFn: () => saveConfigProcesso(processId!, selecionadas),
-    onSuccess:  () => { qc.invalidateQueries({ queryKey: ['processo-visualizacoes', processId] }); message.success('Configuração de exibição salva.') },
-  })
-
-  const vinculadas  = visualizacoes.filter((v) => processId && processId !== 'undefined' && (v.processosVinculados ?? []).includes(processId))
-  const isLoading   = loadingViz || loadingConfig
-
-  if (isLoading) return <Spin />
-
-  if (vinculadas.length === 0) {
-    return (
-      <div style={{ padding: '32px 0', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-        <EyeOutlined style={{ fontSize: 40, color: '#bfbfbf' }} />
-        <Typography.Text type="secondary">Nenhuma visualização vinculada a este processo.</Typography.Text>
-      </div>
-    )
-  }
-
-  const toggle = (id: string, checked: boolean) =>
-    setSelecionadas((prev) => checked ? [...prev, id] : prev.filter((x) => x !== id))
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <Typography.Text type="secondary">Selecione as visualizações que deseja ativar para este processo.</Typography.Text>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {vinculadas.map((v) => (
-          <Card key={v.id} size="small" style={{ borderRadius: 8, cursor: 'pointer' }} onClick={() => toggle(v.id, !selecionadas.includes(v.id))}>
-            <Space>
-              <input type="checkbox" checked={selecionadas.includes(v.id)} onChange={(e) => toggle(v.id, e.target.checked)} onClick={(e) => e.stopPropagation()} style={{ width: 16, height: 16, cursor: 'pointer' }} />
-              <Typography.Text strong>{v.nome}</Typography.Text>
-            </Space>
-          </Card>
-        ))}
-      </div>
-      <Button type="primary" icon={<SaveOutlined />} loading={saveMutation.isPending} onClick={() => saveMutation.mutate()}>Salvar</Button>
-    </div>
   )
 }
 
@@ -543,7 +479,6 @@ export function EnvironmentSettingsPage({ processId }: EnvironmentSettingsPagePr
           ),
         },
         { key: 'notifications', label: <Space size={6}><BellOutlined /><span>Notificações</span></Space>, children: <NotificationTemplatesPage /> },
-        { key: 'exibicao',      label: <Space size={6}><EyeOutlined  /><span>Exibição</span></Space>,    children: <ExibicaoTab processId={safeProcessId} /> },
       ]} />
     </Space>
   )

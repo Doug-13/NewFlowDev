@@ -190,11 +190,6 @@ export async function executeDocumentAction(
     ...(normalizedActionId ? { actionId: normalizedActionId } : {}),
   }
 
-  console.log('[FRONT] executeDocumentAction =>', {
-    id,
-    payload,
-  })
-
   const res = await api.post(
     `/document-instances/${id}/actions`,
     payload,
@@ -247,6 +242,7 @@ export async function uploadFile(
 export async function downloadFile(
   documentInstanceId: string,
   fileId: string,
+  filename: string,
 ) {
   const res = await api.get(
     `/document-instances/${documentInstanceId}/files/${fileId}/download`,
@@ -255,7 +251,12 @@ export async function downloadFile(
     },
   )
 
-  return res.data
+  const url = URL.createObjectURL(res.data)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 export async function deleteFile(
